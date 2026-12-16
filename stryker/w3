@@ -141,6 +141,30 @@ cmd_restore() {
 	say "detach and re-attach the card (app, or unplug/replug the OTG) so the kernel driver binds it again"
 }
 
+# Same dump as diag, then off the phone to a public paste so the maintainer can read it.
+cmd_upload() {
+	cmd_diag >/dev/null 2>&1 || true
+	[ -f "$DIAG" ] || { say "ERROR: no diagnostic at $DIAG"; return 1; }
+	SCRUB=${W3_SCRUB:-/root/wifit3-diag.upload.txt}
+	# Mask MAC addresses and any SSID-shaped text before this leaves the device.
+	sed -E \
+		-e 's/([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}/xx:xx:xx:xx:xx:xx/g' \
+		-e 's/"(ssid|ESSID)"[:=] ?("[^"]*"|[^ ]+)/"\1": "<redacted>"/Ig' \
+		-e 's/SSID[:=] ?.*/SSID: <redacted>/Ig' \
+		"$DIAG" > "$SCRUB"
+	say "uploading $SCRUB (MACs and SSIDs masked)"
+	command -v curl >/dev/null 2>&1 || { say "curl is missing: apt-get install -y curl"; return 1; }
+	local url
+	url=$(curl -sS --max-time 60 -F "file=@$SCRUB" https://temp.sh/upload 2>&1) || {
+		say "upload failed: $url"; say "paste the contents of $SCRUB instead"; return 1
+	}
+	case "$url" in
+		http*) say "$url" ;;
+		*) say "upload failed: $url" ;;
+	esac
+	say "(link is public and expires in ~3 days; $SCRUB stays in /root)"
+}
+
 cmd_run() {
 	"$PY" -m wifit3 "$@" || say "wifit3 exited with $? (see $ROOT/wifit3.log)"
 }
@@ -169,6 +193,7 @@ cmd_help() {
 	say "  w3 fix       select a USB configuration on an attached, unconfigured card"
 	say "  w3 run       run wifit3 from source"
 	say "  w3 restore   autoprobe back on; kernel driver returns on re-attach"
+	say "  w3 upload    diag, mask MACs/SSIDs, upload off the phone and print the link"
 	say ""
 	say "  order:  w3 setup -> w3 cold -> attach from app -> w3 fix -> w3 run"
 }
@@ -179,6 +204,7 @@ case "${1:-help}" in
 	fix)     cmd_fix ;;
 	restore) cmd_restore ;;
 	run)     shift; cmd_run "$@" ;;
+	upload)  cmd_upload ;;
 	setup)   cmd_setup ;;
 	help|-h|--help) cmd_help ;;
 	*)       say "unknown command: $1"; say ""; cmd_help; exit 2 ;;
