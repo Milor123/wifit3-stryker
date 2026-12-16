@@ -41,8 +41,6 @@
     <text x="274" y="204" font-size="15" fill="#3ddc84">▎</text>
   </g>
 
-  <text x="274" y="54" font-size="0" fill="none">.</text>
-
   <!-- title + tagline -->
   <text x="248" y="252" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
         font-size="15" font-weight="600" fill="#9fd9c0">wifit3-stryker</text>
