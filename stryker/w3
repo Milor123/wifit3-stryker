@@ -171,8 +171,18 @@ cmd_run() {
 
 cmd_setup() {
 	export DEBIAN_FRONTEND=noninteractive
+	# Debian trixie verifies InRelease with sqv, which rejects every signature when the guest
+	# clock is wrong ('was created after the --not-after date'). Stryker's guest init sets no
+	# clock: no NTP, no hwclock, no RTC. So fix the time before touching apt.
+	clock || say "WARNING: could not set the clock; apt may still refuse signatures"
 	say "installing python3-venv (guest is Debian, not Termux: apt, not pkg)"
-	apt-get update -qq || return 1
+	if ! apt-get update -qq; then
+		say ""
+		say "apt-get update failed. Usual cause inside the guest: a wrong clock."
+		say "  date -u           (see what the guest thinks it is now)"
+		say "  w3 clock          (set it from an HTTP Date header)"
+		return 1
+	fi
 	apt-get install -y --no-install-recommends python3-venv libusb-1.0-0 git >/dev/null || return 1
 	say "creating $VENV"
 	python3 -m venv "$VENV" || return 1
@@ -182,6 +192,30 @@ cmd_setup() {
 	"$PY" -c "import wifit3, usb; print('wifit3', wifit3.__version__, 'pyusb ok')" || return 1
 	hr
 	say "ready:  w3 diag   w3 cold   w3 fix   w3 run   w3 restore"
+}
+
+# Set the guest clock from an HTTP Date header: no extra package, works through passt.
+clock() {
+	local url hdr new now year
+	now=$(date -u)
+	for url in https://deb.debian.org https://www.google.com https://github.com; do
+		hdr=$(curl -sSI --max-time 10 "$url" 2>/dev/null | tr -d '\r' \
+			| awk 'tolower($1) == "date:" { $1 = ""; sub(/^ /, ""); print; exit }')
+		[ -n "$hdr" ] || continue
+		if date -u -s "$hdr" >/dev/null 2>&1; then
+			new=$(date -u)
+			say "guest clock was: $now"
+			say "guest clock now: $new"
+			year=$(date -u +%Y)
+			if [ "$year" -lt 2025 ] || [ "$year" -gt 2030 ]; then
+				say "WARNING: year $year still looks wrong"
+				return 1
+			fi
+			return 0
+		fi
+	done
+	say "could not reach an HTTP Date header; set the time by hand: date -u -s 'YYYY-MM-DD HH:MM:SS'"
+	return 1
 }
 
 cmd_help() {
@@ -194,6 +228,7 @@ cmd_help() {
 	say "  w3 run       run wifit3 from source"
 	say "  w3 restore   autoprobe back on; kernel driver returns on re-attach"
 	say "  w3 upload    diag, mask MACs/SSIDs, upload off the phone and print the link"
+	say "  w3 clock     set the guest clock from an HTTP Date header (apt needs a right clock)"
 	say ""
 	say "  order:  w3 setup -> w3 cold -> attach from app -> w3 fix -> w3 run"
 }
@@ -206,6 +241,7 @@ case "${1:-help}" in
 	run)     shift; cmd_run "$@" ;;
 	upload)  cmd_upload ;;
 	setup)   cmd_setup ;;
+	clock)   clock ;;
 	help|-h|--help) cmd_help ;;
 	*)       say "unknown command: $1"; say ""; cmd_help; exit 2 ;;
 esac
