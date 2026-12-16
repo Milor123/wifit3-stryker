@@ -1,0 +1,4 @@
+# Shell scripts and the guest tooling must stay LF: the Stryker guest is Debian, and a CRLF
+# script fails there with "<file>: line N: $'\r': command not found".
+*.sh            text eol=lf
+stryker/*       text eol=lf

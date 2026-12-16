@@ -48,24 +48,44 @@ detached and re-attached by the app comes back unconfigured).
 
 ## Setup
 
-In the **Stryker terminal** (you are root inside the guest):
+In the **Stryker terminal** (you are root inside the guest). Clone wherever you are comfortable:
+the Stryker terminal opens in its own directory, not necessarily `/root`, and every command below
+is relative to the checkout, so nothing here assumes a path.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Milor123/wifit3-stryker/stryker-port/stryker/w3 -o /root/w3
-chmod +x /root/w3
+git clone -b stryker-port https://github.com/Milor123/wifit3-stryker.git
+cd wifit3-stryker
+./stryker/w3 setup      # apt-get install python3-venv, create a venv, pip install -e .
 ```
 
-The tooling and this fork live in the repo; the guest needs a venv:
+One-time, ~2 min. It needs network (the guest reaches the internet through passt). `w3 setup`
+first sets the guest clock, because Debian trixie verifies its archive with `sqv` and rejects
+every signature while the clock is wrong (*"Signature ... was created after the --not-after
+date"*) — Stryker's guest init sets no clock at all. `w3 clock` does that step on its own.
+
+<details>
+<summary>If `apt-get update` still complains about an unsigned repository</summary>
+
+Check what the guest thinks the date is:
 
 ```sh
-cd /root && git clone -b stryker-port https://github.com/Milor123/wifit3-stryker.git
-/root/wifit3-stryker/stryker/w3 setup      # apt-get install python3-venv, create /root/.w3venv, pip install -e .
+date -u
+./stryker/w3 clock
 ```
+
+If `w3 clock` cannot reach an HTTP `Date` header, the guest has no outbound network right now
+(`ip -br link` should show `vec0` up), and the clock has to be set by hand:
+
+```sh
+date -u -s 'YYYY-MM-DD HH:MM:SS'
+```
+
+</details>
 
 ## Order of operations (the order matters)
 
 ```sh
-w3 cold        # 1. autoprobe off — BEFORE the card is attached
+./stryker/w3 cold        # 1. autoprobe off — BEFORE the card is attached
 ```
 
 2. In the app: open the **Wi-Fi** screen so Stryker attaches the adapter to the guest. It fails at
@@ -73,22 +93,34 @@ w3 cold        # 1. autoprobe off — BEFORE the card is attached
 3. Back in the terminal:
 
 ```sh
-w3 fix         # select the USB configuration; interfaces appear, still no kernel driver
-w3 run         # wifit3 sees a cold, configured card and its own bring-up runs
+./stryker/w3 fix         # select the USB configuration; interfaces appear, still no kernel driver
+./stryker/w3 run         # wifit3 sees a cold, configured card and its own bring-up runs
 ```
 
 Undo, so Stryker's own modules get the adapter back:
 
 ```sh
-w3 restore     # autoprobe back on; detach/re-attach the card so mt7601u binds it again
+./stryker/w3 restore     # autoprobe back on; detach/re-attach the card so mt7601u binds it again
 ```
+
+### The other way in: the Install button
+
+If the card is attached *before* `w3 cold`, the guest kernel binds its built-in driver and the
+card is warm. Then wifit3's splash will offer **Install**, which shows
+*"Configuration written, but mt7601u still holds the card. Detach and re-attach the card in the
+Stryker app…"* — do that, press **START**. Both routes end in the same place; the explicit
+`cold` + `fix` order avoids the extra detach.
 
 ## Commands
 
+All commands are `./stryker/w3 <command>` from the checkout (or put `stryker/` on `PATH`).
+
 | Command | What it does |
 |---|---|
-| `w3 setup` | one-time: `apt-get install python3-venv libusb-1.0-0`, venv at `/root/.w3venv`, `pip install -e .` |
+| `w3 setup` | one-time: sets the clock, `apt-get install python3-venv libusb-1.0-0 git`, venv, `pip install -e .` |
 | `w3 diag` | full dump (sysfs, lsusb, `ip link`, dmesg, wifit3 log) to `/root/wifit3-diag.txt`, plus a copy in the app's shared folder (`/sdcard/Stryker/wifit3-diag.txt`) |
+| `w3 upload` | same dump, MACs and SSIDs masked, uploaded off the phone; prints a URL |
+| `w3 clock` | set the guest clock from an HTTP `Date` header |
 | `w3 cold` | `autoprobe = 0`; prints what to do next |
 | `w3 fix` | writes `bConfigurationValue = 1` on an attached, unconfigured card; warns if a driver is still bound |
 | `w3 run` | runs wifit3 from this fork |
@@ -96,12 +128,20 @@ w3 restore     # autoprobe back on; detach/re-attach the card so mt7601u binds i
 
 ## Notes
 
+- **No `chmod` needed**: `stryker/w3` is committed with the executable bit (`git ls-files -s`
+  shows `100755`). If a checkout lost it, `chmod +x stryker/w3` — or just run `bash stryker/w3`.
+- The `w3` front end expects to live inside the checkout (it resolves the repo from its own
+  path), which is why the setup above clones first instead of downloading just the script.
 - A guest **reboot resets autoprobe to 1**. Re-run `w3 cold` and re-attach the card.
 - The card must be attached **after** `w3 cold`, otherwise the kernel driver grabs it first and
   wifit3 sees a warm card.
 - `w3 run` runs from source, so this fork takes effect. The published
   `wifit3-linux-arm64` PyInstaller binary cannot be patched.
-- Validated on an MT7601U (`148f:7601`, TP-Link TL-WN727N v4) over USB-OTG on a Pixel 8 Pro.
-  Other chipsets are untested here, but the autoprobe + configuration dance is chipset-agnostic.
+- Validated on an MT7601U (`148f:7601`, TP-Link TL-WN723N/N v4) over USB-OTG on a Pixel 8 Pro
+  (Android 16, root): scan, bring-up and a WPA handshake capture. Other chipsets are untested
+  here, but the autoprobe + configuration dance is chipset-agnostic.
 - Not to be confused with the Termux port: that one replaces the USB transport with a `termux-usb`
   file descriptor, which does not exist inside the guest (the guest has real `/dev/bus/usb` and root).
+- A **Stryker guest reboot** also drops the venv only if you installed it somewhere outside the
+  rootfs; `/root/.w3venv` and the checkout both survive, since they live in the same chroot that
+  `/data/local/stryker/release` persists.
