@@ -61,9 +61,15 @@ class Setup(ABC):
 
     @staticmethod
     def for_platform() -> "Setup":
-        """The Setup for the current OS: WinUSB on Windows, udev+modprobe on Linux, a no-op
-        retry on macOS (nothing ever binds the card there), a plain no-op anywhere else.
-        The only place setup dispatches on ``sys.platform``."""
+        """The Setup for the current OS: WinUSB on Windows, udev+modprobe on Linux, the usb
+        autoprobe flag inside Stryker's UML guest, a no-op retry on macOS (nothing ever binds
+        the card there), a plain no-op anywhere else. The only place setup dispatches on
+        ``sys.platform``."""
+        from wifit3.setup.stryker import is_stryker_guest
+
+        if is_stryker_guest():
+            from wifit3.setup.stryker import SetupStryker
+            return SetupStryker()
         if sys.platform == "win32":
             from wifit3.setup.windows import SetupWindows
             return SetupWindows()

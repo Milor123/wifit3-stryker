@@ -1,9 +1,56 @@
-# wifit3
-> A standalone USB Wi-Fi auditor for Linux, Windows, and macOS.
+# wifit3-stryker
+
+<p align="center">
+  <img src="assets/stryker-banner.svg" alt="wifit3 running inside Stryker's terminal on Android" width="880">
+</p>
+
+<p align="center">
+  <b>wifit3 inside Stryker's terminal on Android</b> — the Debian UML guest, the built-in wireless<br>
+  drivers, USB-OTG passthrough, root. Run the real wifit3 with its own userland driver stack.
+</p>
+
+> Fork of [derv82/wifit3](https://github.com/derv82/wifit3) kept in sync with upstream. The only
+> additions are the Stryker guest setup and the `w3` helper; everything else is upstream wifit3.
+
+## Android: Stryker's terminal (this fork)
+
+[StrykerOSS](https://github.com/zalexdev/strykerapp) runs a Debian rootfs in a user-mode Linux
+guest and its built-in terminal drops you into it, as root. Upstream wifit3 cannot set itself up
+there — the guest boots **no udev daemon** (so `udevadm control --reload-rules` exits 1, which is
+the *"Couldn't install the device rules"* dialog) and its wireless drivers are **built into the
+kernel** (so a modprobe blacklist is a no-op; there is also no `pkg`, the guest is Debian).
+
+This fork takes the card over the only way a built-in driver respects — USB bus autoprobe off,
+plus a USB configuration write — which leaves it cold and configured for wifit3's userland
+drivers.
+
+```sh
+git clone -b stryker-port https://github.com/Milor123/wifit3-stryker.git
+cd wifit3-stryker
+./stryker/w3 setup          # one-time: clock, python3-venv, venv, pip install -e .
+./stryker/w3 cold           # autoprobe off — BEFORE attaching the card
+#   ... attach the adapter in the Stryker app (its Wi-Fi screen) ...
+./stryker/w3 fix            # select the USB configuration on the attached card
+./stryker/w3 run            # wifit3, from this fork
+./stryker/w3 restore        # hand the card back to Stryker (re-attach afterwards)
+```
+
+`./stryker/w3 diag` dumps sysfs, `lsusb`, `ip link`, dmesg and the wifit3 log to
+`/root/wifit3-diag.txt` and copies it to the app's shared folder; `./stryker/w3 upload` masks
+MACs and SSIDs and uploads it. Full write-up, including the `Install`-button route and the clock
+gotcha that breaks apt: **[docs/STRYKER.md](docs/STRYKER.md)**.
+
+Validated on an MT7601U (`148f:7601`, TP-Link TL-WN727N v4) over USB-OTG on a Pixel 8 Pro
+(Android 16, root): scan, bring-up and a WPA handshake capture.
 
 <p align="center">
   <img src="assets/wifit3-1-splash.png" alt="wifit3 splash / adapter picker" width="700">
 </p>
+
+---
+
+# wifit3
+> A standalone USB Wi-Fi auditor for Linux, Windows, and macOS.
 
 > *At least* one of the [supported USB adapters](#supported-hardware) is **required**.
 

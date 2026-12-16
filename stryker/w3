@@ -1,0 +1,247 @@
+#!/bin/bash
+# w3 — wifit3 control inside Stryker's UML guest.
+#
+# Stryker boots a Debian rootfs in a user-mode Linux guest whose kernel has the wireless USB
+# drivers compiled in. That breaks wifit3's Linux setup (no udev daemon, and a built-in module
+# cannot be blacklisted or unloaded), so this fork drives the card through sysfs instead:
+#
+#   autoprobe off  -> the guest kernel enumerates a newly attached card with no driver bound
+#   bConfigurationValue 1 -> its interfaces exist, so libusb can claim interface 0
+#
+# Usage: w3 <command> [args]
+#
+set -u
+
+ROOT=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
+VENV=${W3_VENV:-/root/.w3venv}
+PY="$VENV/bin/python"
+DIAG=${W3_DIAG:-/root/wifit3-diag.txt}
+# The guest mounts the app's shared folder here; /host is what usb-attach.sh is staged into.
+SHARE=${W3_SHARE:-/sdcard/Stryker}
+AUTOPROBE=/sys/bus/usb/drivers_autoprobe
+SYSFS=/sys/bus/usb/devices
+
+say() { printf '%s\n' "$*"; }
+hr() { printf '%s\n' "------------------------------------------------------------"; }
+
+# Every serial string in sysfs for one matching device, plus its interface drivers.
+dump_devices() {
+	local found=0 d i v
+	for d in "$SYSFS"/*; do
+		v=$(cat "$d/idVendor" 2>/dev/null) || continue
+		[ "$v" = "148f" ] || [ "$v" = "0e8d" ] || continue
+		found=1
+		say "device: ${d##*/}  $(cat "$d/idProduct" 2>/dev/null)"
+		say "  product:     $(cat "$d/product" 2>/dev/null)"
+		say "  bConfigurationValue: $(cat "$d/bConfigurationValue" 2>/dev/null)"
+		say "  bNumInterfaces:      $(cat "$d/bNumInterfaces" 2>/dev/null)"
+		say "  busnum/devnum: $(cat "$d/busnum" 2>/dev/null)/$(cat "$d/devnum" 2>/dev/null)"
+		for i in "$d":*; do
+			[ -d "$i" ] || continue
+			printf '  %s drv: %s\n' "${i##*/}" \
+				"$(readlink -f "$i/driver" 2>/dev/null || echo '(none)')"
+		done
+	done
+	[ "$found" = 1 ] || say "no MT7601U-class adapter attached (148f:* / 0e8d:*)"
+}
+
+cmd_diag() {
+	{
+		hr
+		say "w3 diag  $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+		hr
+		say "== host =="
+		say "whoami: $(id)"
+		say "uname:  $(uname -a)"
+		say "hostname: $(cat /etc/hostname 2>/dev/null)"
+		say "python: $("$PY" -V 2>&1 || echo '(venv missing: run w3 setup)')"
+		hr
+		say "== usb autoprobe =="
+		say "autoprobe: $(cat "$AUTOPROBE" 2>/dev/null || echo missing)"
+		hr
+		say "== adapters =="
+		dump_devices
+		hr
+		say "== usb tree =="
+		lsusb 2>&1 | head -20
+		hr
+		say "== interfaces =="
+		ip -br link 2>&1
+		say "iw dev: $(iw dev 2>&1 | head -10)"
+		hr
+		say "== kernel log (usb/wifi) =="
+		dmesg 2>/dev/null | grep -iE 'usb|mt7601|mt76|cfg80211|firmware' | tail -25
+		hr
+		say "== wifit3 log =="
+		for f in "$ROOT/wifit3.log" /root/wifit3.log; do
+			[ -f "$f" ] && { say "--- $f"; tail -30 "$f"; }
+		done
+		hr
+	} | tee "$DIAG"
+	# The app's shared folder is the one place the phone can read without adb, so leave a copy.
+	local dst
+	for dst in "$SHARE" /sdcard/Stryker /host; do
+		[ -d "$dst" ] && [ -w "$dst" ] || continue
+		cp -f "$DIAG" "$dst/wifit3-diag.txt" 2>/dev/null || continue
+		say "(copy saved to $dst/wifit3-diag.txt — open it from the phone)"
+		break
+	done
+}
+
+cmd_cold() {
+	if [ ! -w "$AUTOPROBE" ]; then
+		say "ERROR: cannot write $AUTOPROBE — is /sys mounted read-write?"
+		return 1
+	fi
+	echo 0 > "$AUTOPROBE" || return 1
+	if [ "$(cat "$AUTOPROBE")" != "0" ]; then
+		say "ERROR: autoprobe still reads $(cat "$AUTOPROBE")"
+		return 1
+	fi
+	say "autoprobe = 0 (the guest kernel will not bind a driver to the next attached card)"
+	hr
+	say "Now do this, in order:"
+	say "  1. Stryker app -> Wi-Fi screen -> run it so the adapter gets attached."
+	say "     It will fail at the interface step: that is expected, the card has no driver."
+	say "  2. In the terminal:  w3 fix"
+	say "  3. Then:             w3 run"
+	hr
+	say "current adapters:"
+	dump_devices
+}
+
+cmd_fix() {
+	local d cfg changed=0
+	for d in "$SYSFS"/*; do
+		v=$(cat "$d/idVendor" 2>/dev/null) || continue
+		[ "$v" = "148f" ] || [ "$v" = "0e8d" ] || continue
+		cfg=$(cat "$d/bConfigurationValue" 2>/dev/null)
+		if [ "$cfg" = "0" ] || [ -z "$cfg" ]; then
+			if echo 1 > "$d/bConfigurationValue" 2>/dev/null; then
+				say "configured ${d##*/} (was $cfg, now $(cat "$d/bConfigurationValue" 2>/dev/null))"
+				changed=1
+			else
+				say "ERROR: ${d##*/} refused bConfigurationValue=1"
+			fi
+		else
+			say "${d##*/} already configured (bConfigurationValue=$cfg)"
+		fi
+		if [ -L "$d:1.0/driver" ]; then
+			say "  NOTE: $(basename "$(readlink -f "$d:1.0/driver")") still bound —"
+			say "        detach/re-attach the card from the app so it comes up cold."
+		fi
+	done
+	[ "$changed" = 1 ] && sleep 2
+	hr
+	dump_devices
+}
+
+cmd_restore() {
+	echo 1 > "$AUTOPROBE" && say "autoprobe = $(cat "$AUTOPROBE")"
+	say "detach and re-attach the card (app, or unplug/replug the OTG) so the kernel driver binds it again"
+}
+
+# Same dump as diag, then off the phone to a public paste so the maintainer can read it.
+cmd_upload() {
+	cmd_diag >/dev/null 2>&1 || true
+	[ -f "$DIAG" ] || { say "ERROR: no diagnostic at $DIAG"; return 1; }
+	SCRUB=${W3_SCRUB:-/root/wifit3-diag.upload.txt}
+	# Mask MAC addresses and any SSID-shaped text before this leaves the device.
+	sed -E \
+		-e 's/([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}/xx:xx:xx:xx:xx:xx/g' \
+		-e 's/"(ssid|ESSID)"[:=] ?("[^"]*"|[^ ]+)/"\1": "<redacted>"/Ig' \
+		-e 's/SSID[:=] ?.*/SSID: <redacted>/Ig' \
+		"$DIAG" > "$SCRUB"
+	say "uploading $SCRUB (MACs and SSIDs masked)"
+	command -v curl >/dev/null 2>&1 || { say "curl is missing: apt-get install -y curl"; return 1; }
+	local url
+	url=$(curl -sS --max-time 60 -F "file=@$SCRUB" https://temp.sh/upload 2>&1) || {
+		say "upload failed: $url"; say "paste the contents of $SCRUB instead"; return 1
+	}
+	case "$url" in
+		http*) say "$url" ;;
+		*) say "upload failed: $url" ;;
+	esac
+	say "(link is public and expires in ~3 days; $SCRUB stays in /root)"
+}
+
+cmd_run() {
+	"$PY" -m wifit3 "$@" || say "wifit3 exited with $? (see $ROOT/wifit3.log)"
+}
+
+cmd_setup() {
+	export DEBIAN_FRONTEND=noninteractive
+	# Debian trixie verifies InRelease with sqv, which rejects every signature when the guest
+	# clock is wrong ('was created after the --not-after date'). Stryker's guest init sets no
+	# clock: no NTP, no hwclock, no RTC. So fix the time before touching apt.
+	clock || say "WARNING: could not set the clock; apt may still refuse signatures"
+	say "installing python3-venv (guest is Debian, not Termux: apt, not pkg)"
+	if ! apt-get update -qq; then
+		say ""
+		say "apt-get update failed. Usual cause inside the guest: a wrong clock."
+		say "  date -u           (see what the guest thinks it is now)"
+		say "  w3 clock          (set it from an HTTP Date header)"
+		return 1
+	fi
+	apt-get install -y --no-install-recommends python3-venv libusb-1.0-0 git >/dev/null || return 1
+	say "creating $VENV"
+	python3 -m venv "$VENV" || return 1
+	"$VENV/bin/pip" -q install --upgrade pip >/dev/null 2>&1
+	say "installing wifit3 (editable, this fork)"
+	(cd "$ROOT" && "$VENV/bin/pip" -q install -e .) || return 1
+	"$PY" -c "import wifit3, usb; print('wifit3', wifit3.__version__, 'pyusb ok')" || return 1
+	hr
+	say "ready:  w3 diag   w3 cold   w3 fix   w3 run   w3 restore"
+}
+
+# Set the guest clock from an HTTP Date header: no extra package, works through passt.
+clock() {
+	local url hdr new now year
+	now=$(date -u)
+	for url in https://deb.debian.org https://www.google.com https://github.com; do
+		hdr=$(curl -sSI --max-time 10 "$url" 2>/dev/null | tr -d '\r' \
+			| awk 'tolower($1) == "date:" { $1 = ""; sub(/^ /, ""); print; exit }')
+		[ -n "$hdr" ] || continue
+		if date -u -s "$hdr" >/dev/null 2>&1; then
+			new=$(date -u)
+			say "guest clock was: $now"
+			say "guest clock now: $new"
+			year=$(date -u +%Y)
+			if [ "$year" -lt 2025 ] || [ "$year" -gt 2030 ]; then
+				say "WARNING: year $year still looks wrong"
+				return 1
+			fi
+			return 0
+		fi
+	done
+	say "could not reach an HTTP Date header; set the time by hand: date -u -s 'YYYY-MM-DD HH:MM:SS'"
+	return 1
+}
+
+cmd_help() {
+	say "w3 — wifit3 inside Stryker's UML guest"
+	say ""
+	say "  w3 setup     one-time: venv + this fork in the guest (needs apt/network)"
+	say "  w3 diag      full diagnostic dump; also copied to the app's shared folder"
+	say "  w3 cold      turn USB autoprobe off (do this BEFORE attaching the card)"
+	say "  w3 fix       select a USB configuration on an attached, unconfigured card"
+	say "  w3 run       run wifit3 from source"
+	say "  w3 restore   autoprobe back on; kernel driver returns on re-attach"
+	say "  w3 upload    diag, mask MACs/SSIDs, upload off the phone and print the link"
+	say "  w3 clock     set the guest clock from an HTTP Date header (apt needs a right clock)"
+	say ""
+	say "  order:  w3 setup -> w3 cold -> attach from app -> w3 fix -> w3 run"
+}
+
+case "${1:-help}" in
+	diag)    cmd_diag ;;
+	cold)    cmd_cold ;;
+	fix)     cmd_fix ;;
+	restore) cmd_restore ;;
+	run)     shift; cmd_run "$@" ;;
+	upload)  cmd_upload ;;
+	setup)   cmd_setup ;;
+	clock)   clock ;;
+	help|-h|--help) cmd_help ;;
+	*)       say "unknown command: $1"; say ""; cmd_help; exit 2 ;;
+esac
