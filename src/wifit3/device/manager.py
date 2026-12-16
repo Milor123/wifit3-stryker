@@ -456,6 +456,12 @@ class DeviceManager:
         iface = wlan_iface(device_id, name=self._next_name())
         if iface is None:
             raise BringUpError("discover", "card not present")
+        # Stryker's guest kernel has the wireless drivers built in, so a card handed to userland
+        # with USB autoprobe off is enumerated but never configured: no interfaces, and
+        # claim_interface raises ENOENT. wifit3's transports expect the kernel to have done this
+        # (upstream's MT7601U never calls set_configuration), so select the configuration here.
+        # Runs before connect() claims anything, on every platform call site.
+        self._ensure_configured(device_id)
         try:
             if not await iface.connect(progress_cb=self.prompter.status_progress):
                 # A few drivers return False (rather than raise) on a genuine bring-up fault; don't
@@ -481,6 +487,25 @@ class DeviceManager:
         name = f"wlan{self._name_counter}"
         self._name_counter += 1
         return name
+
+    @staticmethod
+    def _ensure_configured(device_id) -> None:
+        """Select a configuration on a card the guest kernel left unconfigured.
+
+        No-op outside Stryker's guest and on any card that already has one, so a normal desktop
+        host never reaches the sysfs write. Kept here rather than in the setup class because it
+        has to run on every bring-up, including a retry after START.
+        """
+        from wifit3.setup.stryker import configure, configured, is_stryker_guest, target_for_vidpid
+
+        if not is_stryker_guest():
+            return
+        target = target_for_vidpid(device_id.vid, device_id.pid)
+        if target is None or configured(target.ids):
+            return
+        logger.info("%s: card enumerates unconfigured; selecting a configuration",
+                    device_id.chipset)
+        configure(target.ids)
 
     @staticmethod
     def _fault_message(device_id, e: BringUpError) -> str:
