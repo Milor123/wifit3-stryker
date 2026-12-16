@@ -25,7 +25,7 @@ plus a USB configuration write — which leaves it cold and configured for wifit
 drivers.
 
 ```sh
-git clone -b stryker-port https://github.com/Milor123/wifit3-stryker.git
+git clone https://github.com/Milor123/wifit3-stryker.git
 cd wifit3-stryker
 ./stryker/w3 setup          # one-time: clock, python3-venv, venv, pip install -e .
 ./stryker/w3 cold           # autoprobe off — BEFORE attaching the card

@@ -53,7 +53,7 @@ the Stryker terminal opens in its own directory, not necessarily `/root`, and ev
 is relative to the checkout, so nothing here assumes a path.
 
 ```sh
-git clone -b stryker-port https://github.com/Milor123/wifit3-stryker.git
+git clone https://github.com/Milor123/wifit3-stryker.git
 cd wifit3-stryker
 ./stryker/w3 setup      # apt-get install python3-venv, create a venv, pip install -e .
 ```
