@@ -28,17 +28,21 @@ drivers.
 git clone https://github.com/Milor123/wifit3-stryker.git
 cd wifit3-stryker
 ./stryker/w3 setup          # one-time: clock, python3-venv, venv, pip install -e .
-./stryker/w3 cold           # autoprobe off — BEFORE attaching the card
-#   ... attach the adapter in the Stryker app (its Wi-Fi screen) ...
-./stryker/w3 fix            # select the USB configuration on the attached card
 ./stryker/w3 run            # wifit3, from this fork
-./stryker/w3 restore        # hand the card back to Stryker (re-attach afterwards)
 ```
+
+Then, in the Stryker app, set the adapter up once (its Wi-Fi / USB screen) so it is passed into the
+guest, and in wifit3 select the card and press **START** — take the **Install** prompt if it
+appears. That is the whole flow.
+
+Only if a card does not come up that way: `./stryker/w3 cold` *before* attaching, then
+`./stryker/w3 fix`, then `./stryker/w3 run`; and `./stryker/w3 restore` to hand the card back to
+Stryker afterwards.
 
 `./stryker/w3 diag` dumps sysfs, `lsusb`, `ip link`, dmesg and the wifit3 log to
 `/root/wifit3-diag.txt` and copies it to the app's shared folder; `./stryker/w3 upload` masks
-MACs and SSIDs and uploads it. Full write-up, including the `Install`-button route and the clock
-gotcha that breaks apt: **[docs/STRYKER.md](docs/STRYKER.md)**.
+MACs and SSIDs and uploads it. Full write-up, including the Install-button route, the manual
+fallback and what was *not* verified (root manager): **[docs/STRYKER.md](docs/STRYKER.md)**.
 
 Validated on an MT7601U (`148f:7601`, TP-Link TL-WN727N v4) over USB-OTG on a Pixel 8 Pro
 (Android 16, root): scan, bring-up and a WPA handshake capture.

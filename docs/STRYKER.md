@@ -82,34 +82,48 @@ date -u -s 'YYYY-MM-DD HH:MM:SS'
 
 </details>
 
-## Order of operations (the order matters)
+## Order of operations
+
+The short one, and the one that was actually used on the test device:
 
 ```sh
-./stryker/w3 cold        # 1. autoprobe off — BEFORE the card is attached
+./stryker/w3 run            # wifit3's splash, card not attached yet or already attached
 ```
 
-2. In the app: open the **Wi-Fi** screen so Stryker attaches the adapter to the guest. It fails at
-   the interface step (*no wlan0*): expected, the card has no driver.
-3. Back in the terminal:
+- Attach the adapter in the Stryker app (its Wi-Fi screen) so Stryker passes it into the guest.
+- In wifit3: select the card and press **START**. If the splash offers **Install**, take it — that
+  is this fork's `SetupStryker` running (USB autoprobe off + a USB configuration write) instead of
+  upstream's udev/modprobe one, which cannot work in the guest.
+- Done. No `cold`, no `fix`, no `restore` needed.
+
+That was the whole flow on a Pixel 8 Pro (Android 16, root via **KernelSU**, MT7601U dongle):
+scan and a WPA handshake capture worked this way.
+
+### When you do need the manual steps
+
+`w3 cold` + `w3 fix` exist for cards that do not come up through the Install button, so try the
+short path first and only fall back here:
+
+```sh
+./stryker/w3 cold        # autoprobe off — BEFORE the card is attached
+```
+
+1. In the app: open the **Wi-Fi** screen so Stryker attaches the adapter to the guest. If the
+   kernel is not holding the card, the app fails at its interface step (*no wlan0*) — expected.
+2. Back in the terminal:
 
 ```sh
 ./stryker/w3 fix         # select the USB configuration; interfaces appear, still no kernel driver
 ./stryker/w3 run         # wifit3 sees a cold, configured card and its own bring-up runs
 ```
 
-Undo, so Stryker's own modules get the adapter back:
+Which one a card needs depends on the device, so treat this as the fallback, not the recipe.
+
+Undo, if you took the manual route and want Stryker's own modules back:
 
 ```sh
 ./stryker/w3 restore     # autoprobe back on; detach/re-attach the card so mt7601u binds it again
 ```
-
-### The other way in: the Install button
-
-If the card is attached *before* `w3 cold`, the guest kernel binds its built-in driver and the
-card is warm. Then wifit3's splash will offer **Install**, which shows
-*"Configuration written, but mt7601u still holds the card. Detach and re-attach the card in the
-Stryker app…"* — do that, press **START**. Both routes end in the same place; the explicit
-`cold` + `fix` order avoids the extra detach.
 
 ## Commands
 
@@ -132,12 +146,19 @@ All commands are `./stryker/w3 <command>` from the checkout (or put `stryker/` o
   shows `100755`). If a checkout lost it, `chmod +x stryker/w3` — or just run `bash stryker/w3`.
 - The `w3` front end expects to live inside the checkout (it resolves the repo from its own
   path), which is why the setup above clones first instead of downloading just the script.
-- A guest **reboot resets autoprobe to 1**. Re-run `w3 cold` and re-attach the card.
-- The card must be attached **after** `w3 cold`, otherwise the kernel driver grabs it first and
-  wifit3 sees a warm card.
 - `w3 run` runs from source, so this fork takes effect. The published
   `wifit3-linux-arm64` PyInstaller binary cannot be patched.
-- Validated on an MT7601U (`148f:7601`, TP-Link TL-WN723N/N v4) over USB-OTG on a Pixel 8 Pro
+- The device used for the test had **Stryker's own OTG/USB adapter support already set up from
+the app** (the app had installed/recognised the adapter before the terminal was involved).
+  Wiring the adapter through the app first is what made it show up inside the guest, and the
+  reporter of that run could not tell whether the app's own setup or the guest's enumeration did
+  the work — so treat "set the adapter up once from Stryker's own UI" as part of the recipe.
+- **Root manager: unverified.** The test device ran **KernelSU**, and whether `su`/root is needed
+  for any of this was not isolated. Stryker itself requires a rooted device, and the guest is
+  root regardless, so no conclusion is drawn here either way.
+- A guest **reboot resets autoprobe to 1**. If you used `w3 cold`, re-run it and re-attach the
+  card; the short path above does not depend on autoprobe being off.
+- Validated on an MT7601U (`148f:7601`, TP-Link TL-WN727N v4) over USB-OTG on a Pixel 8 Pro
   (Android 16, root): scan, bring-up and a WPA handshake capture. Other chipsets are untested
   here, but the autoprobe + configuration dance is chipset-agnostic.
 - Not to be confused with the Termux port: that one replaces the USB transport with a `termux-usb`
