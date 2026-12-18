@@ -261,7 +261,18 @@ cmd_setup() {
 	(cd "$ROOT" && "$VENV/bin/pip" -q install -e .) || return 1
 	"$PY" -c "import wifit3, usb; print('wifit3', wifit3.__version__, 'pyusb ok')" || return 1
 	hr
-	cmd_path || true
+	# Offer the two ways to invoke it, instead of deciding for the user: the guest's soft keyboard
+	# makes a symlink on PATH worth having, but some prefer calling ./stryker/w3 explicitly.
+	say "How do you want to invoke it?"
+	say "  1) w3          add a symlink in $BIN (then: w3 run, w3 cold, w3 diag)"
+	say "  2) ./stryker/w3   no symlink, run it from this checkout"
+	printf 'Choose [1/2] (default 1): '
+	local pick=""
+	read -r pick 2>/dev/null || pick=1
+	case "${pick:-1}" in
+	2) say "ok — no symlink. Use:  cd $ROOT && ./stryker/w3 run" ;;
+	*) cmd_path || say "could not link it now; run  w3 path  from this checkout later" ;;
+	esac
 	say ""
 	say "ready. every session:  w3 cold  ->  unplug + replug the OTG  ->  w3 run"
 	say "full help:  w3 help"

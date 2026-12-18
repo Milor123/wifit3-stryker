@@ -153,7 +153,7 @@ soft keyboard makes typing a full path painful, so `w3 path` is worth it.
 
 | Command | What it does |
 |---|---|
-| `w3 setup` | one-time: sets the clock, `apt-get install python3-venv libusb-1.0-0 git`, venv, `pip install -e .`, then `w3 path` |
+| `w3 setup` | one-time: sets the clock, `apt-get install python3-venv libusb-1.0-0 git`, venv, `pip install -e .`, then asks how you want to invoke it: `w3` on PATH, or `./stryker/w3` from the checkout |
 | `w3 path` | symlink `w3` into `/usr/local/bin` (so the terminal only needs `w3 run`) |
 | `w3 unpath` | remove that symlink |
 | `w3 diag` | full dump (sysfs, lsusb, `ip link`, dmesg, wifit3 log) to `/root/wifit3-diag.txt`, plus a copy in the app's shared folder (`/sdcard/Stryker/wifit3-diag.txt`) |
