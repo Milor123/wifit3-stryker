@@ -31,8 +31,9 @@ cd wifit3-stryker
 w3 run                      # wifit3, from this fork
 ```
 
-**Every session** (closing the app resets it): type `w3 cold`, **unplug and replug the OTG** so the
-guest kernel does not grab the card, then `w3 run`. In the Stryker app, set the adapter up once
+**Every session** (closing the app resets it): `w3 run` checks and offers to do `w3 cold` + the
+**unplug/replug of the OTG** for you before starting — because the guest kernel grabs the card
+otherwise, and wifit3's MT7601U driver refuses a card the kernel already probed. In the Stryker app, set the adapter up once
 (its Wi-Fi / USB screen) so it is passed into the guest; in wifit3 select the card and press
 **START**, taking the **Install** prompt if it appears.
 

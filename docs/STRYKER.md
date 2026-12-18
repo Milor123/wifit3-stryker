@@ -161,8 +161,29 @@ soft keyboard makes typing a full path painful, so `w3 path` is worth it.
 | `w3 clock` | set the guest clock from an HTTP `Date` header |
 | `w3 cold` | `autoprobe = 0`, then prints the unplug/replug reminder and reports whether a card is already attached |
 | `w3 fix` | writes `bConfigurationValue = 1` on an attached, unconfigured card; warns if a driver is still bound |
-| `w3 run` | runs wifit3 from this fork |
+| `w3 run` | runs wifit3; if autoprobe is not off yet, **offers to do `cold` + the replug first** (see below) |
 | `w3 restore` | `autoprobe = 1` |
+
+### `w3 run` asks before running blind
+
+Because closing the app leaves autoprobe at 1 with the card attached, `w3 run` checks the flag and
+offers to fix it instead of letting wifit3 fail on a warm card:
+
+```
+autoprobe is 1
+A card is already attached: the guest kernel owns it, and wifit3 cannot
+initialise it. Taking it over needs autoprobe off AND a replug.
+Do it now (w3 cold)? [Y/n]
+```
+
+Answering `n` runs wifit3 anyway (useful if you are about to do it by hand); answering Enter or
+`y` sets autoprobe to 0, tells you to unplug and replug the OTG, and **waits for Enter** before
+starting wifit3. With autoprobe already at 0 (the normal `w3 cold` flow) it asks nothing.
+
+That `[Y/n]` is not cosmetic: wifit3's MT7601U driver **refuses** a card the kernel has already
+probed (`_refuse_kernel_bound_chip`), because that probe initialises the chip and wifit3's
+bring-up cannot undo it — RX would stay silent with no error anywhere. So a warm card is not
+"try and see"; retrying only ever works after the card was unplugged and replugged.
 
 ## Notes
 

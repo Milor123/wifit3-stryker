@@ -203,7 +203,38 @@ cmd_upload() {
 	say "(link is public and expires in ~3 days; $SCRUB stays in /root)"
 }
 
+# Is a supported card attached right now?
+card_attached() {
+	local d
+	for d in "$SYSFS"/*; do
+		case "$(cat "$d/idVendor" 2>/dev/null)" in 148f|0e8d) return 0 ;; esac
+	done
+	return 1
+}
+
 cmd_run() {
+	# Every session needs autoprobe off, and after closing the app the flag is back to 1 with the
+	# card still attached — so offer it here instead of making the user remember.
+	if [ "$(cat "$AUTOPROBE" 2>/dev/null)" != "0" ]; then
+		say "autoprobe is $(cat "$AUTOPROBE" 2>/dev/null)"
+		if card_attached; then
+			say "A card is already attached: the guest kernel owns it, and wifit3 cannot"
+			say "initialise it. Taking it over needs autoprobe off AND a replug."
+		else
+			say "No card attached yet — autoprobe should be off before you plug it in."
+		fi
+		printf 'Do it now (w3 cold)? [Y/n] '
+		local ans=""
+		read -r ans 2>/dev/null || ans=y
+		case "${ans:-y}" in
+		[nN]*) say "skipped." ;;
+		*)
+			cmd_cold | sed -n '1,40p'
+			printf 'Unplug the OTG adapter, wait a second, plug it back in. Then press Enter: '
+			read -r _ 2>/dev/null || true
+			;;
+		esac
+	fi
 	"$PY" -m wifit3 "$@" || say "wifit3 exited with $? (see $ROOT/wifit3.log)"
 }
 
