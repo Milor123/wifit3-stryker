@@ -227,11 +227,12 @@ cmd_run() {
 		local ans=""
 		read -r ans 2>/dev/null || ans=y
 		case "${ans:-y}" in
-		[nN]*) say "skipped." ;;
+		[nN]*) say ""; say "skipped." ;;
 		*)
-			cmd_cold | sed -n '1,40p'
+			cmd_cold | sed '/^current adapters:/,$d' | sed -n '1,40p'
 			printf 'Unplug the OTG adapter, wait a second, plug it back in. Then press Enter: '
 			read -r _ 2>/dev/null || true
+			say ""
 			;;
 		esac
 	fi
