@@ -82,19 +82,39 @@ date -u -s 'YYYY-MM-DD HH:MM:SS'
 
 </details>
 
+## Every session, not just the first time
+
+**Closing the app (or rebooting the guest) resets autoprobe to 1 and leaves the card attached.**
+From then on the guest kernel owns it, and wifit3 cannot initialise it. The fix is the same dance
+every time, and the replug is not optional — `echo 0` only governs the *next* enumeration, so a
+card that is already attached stays warm:
+
+```sh
+w3 cold          # autoprobe off
+#   -> UNPLUG the OTG adapter (or detach/re-attach it in the Stryker app)
+#   -> PLUG IT BACK IN and let the app pass it to the guest
+w3 run
+```
+
+`w3 cold` detects that a card is already attached and says so explicitly, so the reminder is in
+the command's own output, not just in this file. Forgetting the replug is the single most common
+way this fails: the splash starts and the card never comes up.
+
 ## Order of operations
 
 The short one, and the one that was actually used on the test device:
 
 ```sh
-./stryker/w3 run            # wifit3's splash, card not attached yet or already attached
+w3 run            # wifit3's splash, card not attached yet or already attached
 ```
 
 - Attach the adapter in the Stryker app (its Wi-Fi screen) so Stryker passes it into the guest.
 - In wifit3: select the card and press **START**. If the splash offers **Install**, take it — that
   is this fork's `SetupStryker` running (USB autoprobe off + a USB configuration write) instead of
   upstream's udev/modprobe one, which cannot work in the guest.
-- Done. No `cold`, no `fix`, no `restore` needed.
+  (The Install button does that for you only when the button actually appears; the `w3 cold` +
+  replug above is the version of the same step that does not depend on it.)
+- Done.
 
 That was the whole flow on a Pixel 8 Pro (Android 16, root via **KernelSU**, MT7601U dongle):
 scan and a WPA handshake capture worked this way.
@@ -127,15 +147,19 @@ Undo, if you took the manual route and want Stryker's own modules back:
 
 ## Commands
 
-All commands are `./stryker/w3 <command>` from the checkout (or put `stryker/` on `PATH`).
+Once linked (`w3 setup` does it, `w3 path` redoes it) the command is just `w3`; otherwise it is
+`./stryker/w3` from the checkout. `w3 path` symlinks `w3` into `/usr/local/bin` — the guest's
+soft keyboard makes typing a full path painful, so `w3 path` is worth it.
 
 | Command | What it does |
 |---|---|
-| `w3 setup` | one-time: sets the clock, `apt-get install python3-venv libusb-1.0-0 git`, venv, `pip install -e .` |
+| `w3 setup` | one-time: sets the clock, `apt-get install python3-venv libusb-1.0-0 git`, venv, `pip install -e .`, then `w3 path` |
+| `w3 path` | symlink `w3` into `/usr/local/bin` (so the terminal only needs `w3 run`) |
+| `w3 unpath` | remove that symlink |
 | `w3 diag` | full dump (sysfs, lsusb, `ip link`, dmesg, wifit3 log) to `/root/wifit3-diag.txt`, plus a copy in the app's shared folder (`/sdcard/Stryker/wifit3-diag.txt`) |
 | `w3 upload` | same dump, MACs and SSIDs masked, uploaded off the phone; prints a URL |
 | `w3 clock` | set the guest clock from an HTTP `Date` header |
-| `w3 cold` | `autoprobe = 0`; prints what to do next |
+| `w3 cold` | `autoprobe = 0`, then prints the unplug/replug reminder and reports whether a card is already attached |
 | `w3 fix` | writes `bConfigurationValue = 1` on an attached, unconfigured card; warns if a driver is still bound |
 | `w3 run` | runs wifit3 from this fork |
 | `w3 restore` | `autoprobe = 1` |

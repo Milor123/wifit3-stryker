@@ -27,17 +27,17 @@ drivers.
 ```sh
 git clone https://github.com/Milor123/wifit3-stryker.git
 cd wifit3-stryker
-./stryker/w3 setup          # one-time: clock, python3-venv, venv, pip install -e .
-./stryker/w3 run            # wifit3, from this fork
+./stryker/w3 setup          # one-time: clock, python3-venv, venv, pip install -e . (links w3 into PATH)
+w3 run                      # wifit3, from this fork
 ```
 
-Then, in the Stryker app, set the adapter up once (its Wi-Fi / USB screen) so it is passed into the
-guest, and in wifit3 select the card and press **START** — take the **Install** prompt if it
-appears. That is the whole flow.
+**Every session** (closing the app resets it): type `w3 cold`, **unplug and replug the OTG** so the
+guest kernel does not grab the card, then `w3 run`. In the Stryker app, set the adapter up once
+(its Wi-Fi / USB screen) so it is passed into the guest; in wifit3 select the card and press
+**START**, taking the **Install** prompt if it appears.
 
-Only if a card does not come up that way: `./stryker/w3 cold` *before* attaching, then
-`./stryker/w3 fix`, then `./stryker/w3 run`; and `./stryker/w3 restore` to hand the card back to
-Stryker afterwards.
+Only if a card does not come up that way: `w3 cold` *before* attaching, then `w3 fix`, then
+`w3 run`; and `w3 restore` to hand the card back to Stryker afterwards.
 
 `./stryker/w3 diag` dumps sysfs, `lsusb`, `ip link`, dmesg and the wifit3 log to
 `/root/wifit3-diag.txt` and copies it to the app's shared folder; `./stryker/w3 upload` masks
